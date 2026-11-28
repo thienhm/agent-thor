@@ -250,12 +250,76 @@ struct OAuthTokens: Codable {
 
 ### ASWebAuthenticationSession + PKCE Flow
 
+Share these helpers between the authorization, refresh, and revocation requests. Each authorization attempt generates a fresh state owned by its single browser session. Validate the callback before exchanging its code and discard the state's session after completion or cancellation.
+
+```swift
+import Foundation
+
+enum OAuthWire {
+    struct TokenResponse: Decodable {
+        let accessToken: String
+        let refreshToken: String?
+        let expiresIn: TimeInterval
+        let tokenType: String
+    }
+
+    enum ValidationError: Error { case invalidCallback, invalidTokenResponse }
+
+    static func authorizationCode(callback: URL, redirect: URL, expectedState: String) throws -> String {
+        guard let received = URLComponents(url: callback, resolvingAgainstBaseURL: false),
+              let expected = URLComponents(url: redirect, resolvingAgainstBaseURL: false),
+              received.scheme?.lowercased() == expected.scheme?.lowercased(),
+              received.host?.lowercased() == expected.host?.lowercased(),
+              received.port == expected.port,
+              received.percentEncodedPath == expected.percentEncodedPath,
+              received.user == nil, received.password == nil, received.fragment == nil else {
+            throw ValidationError.invalidCallback
+        }
+        let query = received.queryItems ?? []
+        let states = query.filter { $0.name == "state" }
+        let codes = query.filter { $0.name == "code" }
+        guard !expectedState.isEmpty, states.count == 1, states.first?.value == expectedState,
+              codes.count == 1, let code = codes.first?.value, !code.isEmpty,
+              !query.contains(where: { $0.name == "error" }) else {
+            throw ValidationError.invalidCallback
+        }
+        return code
+    }
+
+    static func formBody(_ fields: [(String, String)]) -> Data {
+        func escape(_ value: String) -> String {
+            value.utf8.map { byte in
+                switch byte {
+                case 65...90, 97...122, 48...57, 42, 45, 46, 95: return String(UnicodeScalar(byte))
+                case 32: return "+"
+                default: return String(format: "%%%02X", Int(byte))
+                }
+            }.joined()
+        }
+        return Data(fields.map { "\(escape($0.0))=\(escape($0.1))" }.joined(separator: "&").utf8)
+    }
+
+    static func decodeTokens(_ data: Data) throws -> TokenResponse {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let tokens = try decoder.decode(TokenResponse.self, from: data)
+        guard !tokens.accessToken.isEmpty, !tokens.tokenType.isEmpty,
+              tokens.refreshToken != "", tokens.expiresIn.isFinite, tokens.expiresIn > 0 else {
+            throw ValidationError.invalidTokenResponse
+        }
+        return tokens
+    }
+}
+```
+
 ```swift
 // ✅ CORRECT — ASWebAuthenticationSession + PKCE + Keychain storage
-// Requires: iOS 13.0+ (for prefersEphemeralWebBrowserSession)
+// Requires: iOS 15.0+ for URLSession async APIs
 import AuthenticationServices
 import CryptoKit
+import Security
 
+@MainActor
 final class OAuthManager: NSObject, ASWebAuthenticationPresentationContextProviding {
 
     private let keychain = KeychainManager(
@@ -264,49 +328,65 @@ final class OAuthManager: NSObject, ASWebAuthenticationPresentationContextProvid
     )
     private let clientID = "mobile-app-client" // public client, no secret needed
     private let redirectScheme = "com.myapp.auth"
+    private let anchor: ASPresentationAnchor
+    private var browserSession: ASWebAuthenticationSession?
+
+    init(anchor: ASPresentationAnchor) {
+        self.anchor = anchor
+        super.init()
+    }
 
     func startAuthentication() async throws -> OAuthTokens {
-        let codeVerifier = generateCodeVerifier()  // RFC 7636 PKCE
+        guard browserSession == nil else { throw OAuthError.authenticationInProgress }
+        defer { browserSession = nil }
+        let codeVerifier = try generateCodeVerifier()  // RFC 7636 PKCE
+        let state = UUID().uuidString
         let codeChallenge = generateCodeChallenge(from: codeVerifier)
 
-        var components = URLComponents(string: "https://auth.example.com/authorize")!
+        guard let redirect = URL(string: "\(redirectScheme)://callback"),
+              var components = URLComponents(string: "https://auth.example.com/authorize") else {
+            throw OAuthError.invalidConfiguration
+        }
         components.queryItems = [
             URLQueryItem(name: "response_type", value: "code"),
             URLQueryItem(name: "client_id", value: clientID),
-            URLQueryItem(name: "redirect_uri", value: "\(redirectScheme)://callback"),
-            URLQueryItem(name: "scope", value: "openid profile offline_access"),
+            URLQueryItem(name: "redirect_uri", value: redirect.absoluteString),
+            URLQueryItem(name: "scope", value: "offline_access"),
             URLQueryItem(name: "code_challenge", value: codeChallenge),
             URLQueryItem(name: "code_challenge_method", value: "S256"),
-            URLQueryItem(name: "state", value: UUID().uuidString)
+            URLQueryItem(name: "state", value: state)
         ]
 
+        guard let authorizationURL = components.url else { throw OAuthError.invalidConfiguration }
         let callbackURL: URL = try await withCheckedThrowingContinuation { continuation in
             let session = ASWebAuthenticationSession(
-                url: components.url!, callbackURLScheme: redirectScheme
+                url: authorizationURL, callbackURLScheme: redirectScheme
             ) { url, error in
                 if let error { continuation.resume(throwing: error) }
                 else if let url { continuation.resume(returning: url) }
+                else { continuation.resume(throwing: OAuthWire.ValidationError.invalidCallback) }
             }
             session.prefersEphemeralWebBrowserSession = true  // iOS 13+: no cookie sharing
             session.presentationContextProvider = self
-            session.start()
+            browserSession = session
+            if !session.start() { continuation.resume(throwing: OAuthError.sessionCouldNotStart) }
         }
 
-        guard let code = URLComponents(url: callbackURL, resolvingAgainstBaseURL: false)?
-            .queryItems?.first(where: { $0.name == "code" })?.value else {
-            throw OAuthError.missingAuthorizationCode
-        }
-
-        let tokens = try await exchangeCodeForTokens(code: code, codeVerifier: codeVerifier)
+        let code = try OAuthWire.authorizationCode(
+            callback: callbackURL, redirect: redirect, expectedState: state
+        )
+        let tokens = try await exchangeCodeForTokens(code: code, codeVerifier: codeVerifier, redirect: redirect)
         try await keychain.save(account: "oauth_tokens", data: JSONEncoder().encode(tokens))
         return tokens
     }
 
     // MARK: - PKCE helpers (RFC 7636)
 
-    private func generateCodeVerifier() -> String {
+    private func generateCodeVerifier() throws -> String {
         var buffer = [UInt8](repeating: 0, count: 32)
-        _ = SecRandomCopyBytes(kSecRandomDefault, buffer.count, &buffer)
+        guard SecRandomCopyBytes(kSecRandomDefault, buffer.count, &buffer) == errSecSuccess else {
+            throw OAuthError.randomnessUnavailable
+        }
         return Data(buffer).base64EncodedString()
             .replacingOccurrences(of: "+", with: "-")
             .replacingOccurrences(of: "/", with: "_")
@@ -322,13 +402,33 @@ final class OAuthManager: NSObject, ASWebAuthenticationPresentationContextProvid
             .replacingOccurrences(of: "=", with: "")
     }
 
-    private func exchangeCodeForTokens(code: String, codeVerifier: String) async throws -> OAuthTokens {
-        // Standard OAuth2 token exchange — implement with your authorization server
-        fatalError("Implement token exchange")
+    private func exchangeCodeForTokens(code: String, codeVerifier: String, redirect: URL) async throws -> OAuthTokens {
+        guard let tokenURL = URL(string: "https://auth.example.com/oauth/token") else {
+            throw OAuthError.invalidConfiguration
+        }
+        var request = URLRequest(url: tokenURL)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.httpBody = OAuthWire.formBody([
+            ("grant_type", "authorization_code"), ("code", code),
+            ("redirect_uri", redirect.absoluteString), ("client_id", clientID),
+            ("code_verifier", codeVerifier)
+        ])
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw OAuthError.tokenExchangeFailed }
+        let token = try OAuthWire.decodeTokens(data)
+        guard let refreshToken = token.refreshToken else { throw OAuthError.tokenExchangeFailed }
+        return OAuthTokens(
+            accessToken: token.accessToken, refreshToken: refreshToken,
+            expiresAt: Date().addingTimeInterval(token.expiresIn), tokenType: token.tokenType
+        )
     }
 
-    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor { ASPresentationAnchor() }
-    enum OAuthError: Error { case missingAuthorizationCode }
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor { anchor }
+    enum OAuthError: Error {
+        case invalidConfiguration, randomnessUnavailable, tokenExchangeFailed
+        case authenticationInProgress, sessionCouldNotStart
+    }
 }
 ```
 
@@ -344,30 +444,7 @@ When a server implements Refresh Token Rotation (RTR) — as Okta, Auth0, and ot
 
 Servers typically provide a short grace period (e.g., 30 seconds per Okta's configuration) during which the previous refresh token remains valid to handle network retries. If a previously invalidated token is reused outside the grace period, the server invalidates the entire token family — a strong signal of credential compromise.
 
-```swift
-// ✅ CORRECT — Atomic token refresh with rotation support
-// Requires: iOS 13.0+ (actor serialization guarantees no interleaving)
-extension KeychainManager {
-    func atomicTokenUpdate(oldAccount: String = "oauth_tokens", newTokens: OAuthTokens) throws {
-        let newData = try JSONEncoder().encode(newTokens) // Encode BEFORE mutation
-
-        var delQ: [CFString: Any] = [kSecClass: kSecClassGenericPassword,
-                                      kSecAttrService: self.service as CFString,
-                                      kSecAttrAccount: oldAccount as CFString]
-        #if os(macOS)
-        delQ[kSecUseDataProtectionKeychain] = true
-        #endif
-        let delStatus = SecItemDelete(delQ as CFDictionary)
-        guard delStatus == errSecSuccess || delStatus == errSecItemNotFound else {
-            throw KeychainError.unexpectedStatus(delStatus)
-        }
-
-        var addQ = baseQuery(account: oldAccount); addQ[kSecValueData] = newData
-        let addStatus = SecItemAdd(addQ as CFDictionary, nil)
-        guard addStatus == errSecSuccess else { throw KeychainError.unexpectedStatus(addStatus) }
-    }
-}
-```
+Encode the token bundle before writing it. Use the existing actor's update-or-add `save(account:data:)` to replace the existing item without first deleting it. A failed update leaves the previous local bytes intact. If the server already rotated the refresh token, the app may still need to reauthenticate.
 
 ### Refresh Coordinator with Promise Coalescing
 
@@ -375,15 +452,18 @@ If multiple concurrent callers detect an expired token, only one refresh request
 
 ```swift
 // ✅ CORRECT — Single-flight refresh coordinator
-// Requires: iOS 13.0+
+// Requires: iOS 15.0+ for URLSession async APIs
 actor TokenRefreshCoordinator {
 
     private let keychain: KeychainManager
     private let tokenEndpoint: URL
+    private let clientID: String
     private var refreshTask: Task<OAuthTokens, Error>?
 
-    init(keychain: KeychainManager, tokenEndpoint: URL) {
-        self.keychain = keychain; self.tokenEndpoint = tokenEndpoint
+    init(keychain: KeychainManager, tokenEndpoint: URL, clientID: String) {
+        self.keychain = keychain
+        self.tokenEndpoint = tokenEndpoint
+        self.clientID = clientID
     }
 
     /// Returns a valid access token, refreshing if necessary.
@@ -409,30 +489,35 @@ actor TokenRefreshCoordinator {
         var request = URLRequest(url: tokenEndpoint)
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        request.httpBody = "grant_type=refresh_token&refresh_token=\(currentRefreshToken)".data(using: .utf8)
+        request.httpBody = OAuthWire.formBody([
+            ("grant_type", "refresh_token"), ("refresh_token", currentRefreshToken), ("client_id", clientID)
+        ])
 
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw TokenError.networkError }
 
         switch http.statusCode {
         case 200:
-            // Decode server response (access_token, refresh_token?, expires_in, token_type)
-            let json = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+            let token = try OAuthWire.decodeTokens(data)
             let newTokens = OAuthTokens(
-                accessToken: json["access_token"] as! String,
-                refreshToken: (json["refresh_token"] as? String) ?? currentRefreshToken,
-                expiresAt: Date().addingTimeInterval(json["expires_in"] as! TimeInterval),
-                tokenType: json["token_type"] as! String
+                accessToken: token.accessToken,
+                refreshToken: token.refreshToken ?? currentRefreshToken,
+                expiresAt: Date().addingTimeInterval(token.expiresIn),
+                tokenType: token.tokenType
             )
-            try await keychain.atomicTokenUpdate(newTokens: newTokens)
+            try await keychain.save(account: "oauth_tokens", data: JSONEncoder().encode(newTokens))
             return newTokens
-        case 400, 401:
-            try? await keychain.deleteAll()  // Refresh token revoked — force re-auth
+        case 400:
+            let failure = try? JSONDecoder().decode(OAuthFailure.self, from: data)
+            guard failure?.error == "invalid_grant" else { throw TokenError.serverError(http.statusCode) }
+            try await keychain.delete(account: "oauth_tokens")
             throw TokenError.refreshTokenExpired
         default:
             throw TokenError.serverError(http.statusCode)
         }
     }
+
+    private struct OAuthFailure: Decodable { let error: String }
 
     enum TokenError: Error {
         case notAuthenticated, refreshTokenExpired, networkError, serverError(Int)
@@ -448,54 +533,9 @@ The most secure pattern for API keys is a backend proxy — the key never reache
 
 Use App Attest (`DCAppAttestService`, iOS 14.0+) to prove app integrity before the backend issues secrets. The app generates a hardware-backed key pair in the Secure Enclave and requests an attestation object from Apple. The backend validates this object, ensuring the app is untampered and running on a genuine device, before delivering short-lived API keys.
 
-```swift
-// ✅ CORRECT — Runtime secret fetching with TTL-based Keychain cache
-// Requires: iOS 13.0+
-actor RuntimeSecretManager {
+Register the attested key with the server using a single-use server challenge. For each protected request, bind an App Attest assertion to the request and a fresh server challenge. The server verifies the assertion, rejects replay, and checks that the authenticated caller is authorized for the requested capability before issuing a short-lived, scoped credential. For clients without attestation, use a backend-mediated operation under the server's access policy. Cache a granted credential only until its server-issued expiry and clear the cache on logout.
 
-    private struct CachedSecret: Codable {
-        let value: String; let fetchedAt: Date; let ttlSeconds: TimeInterval
-        var isExpired: Bool { Date().timeIntervalSince(fetchedAt) >= ttlSeconds }
-    }
-
-    private let keychain: KeychainManager
-    private let secretsEndpoint: URL
-    private let defaultTTL: TimeInterval
-    private var memoryCache: [String: CachedSecret] = [:]
-
-    init(keychain: KeychainManager, secretsEndpoint: URL, defaultTTL: TimeInterval = 3600) {
-        self.keychain = keychain; self.secretsEndpoint = secretsEndpoint; self.defaultTTL = defaultTTL
-    }
-
-    /// Three-tier lookup: memory → Keychain → network
-    func secret(forKey key: String) async throws -> String {
-        if let c = memoryCache[key], !c.isExpired { return c.value }
-
-        if let data = try? await keychain.load(account: "secret_\(key)"),
-           let c = try? JSONDecoder().decode(CachedSecret.self, from: data), !c.isExpired {
-            memoryCache[key] = c; return c.value
-        }
-
-        let freshValue = try await fetchFromBackend(key: key)
-        let cached = CachedSecret(value: freshValue, fetchedAt: Date(), ttlSeconds: defaultTTL)
-        try await keychain.save(account: "secret_\(key)", data: JSONEncoder().encode(cached))
-        memoryCache[key] = cached
-        return freshValue
-    }
-
-    private func fetchFromBackend(key: String) async throws -> String {
-        var request = URLRequest(url: secretsEndpoint.appendingPathComponent(key))
-        // Authenticate with App Attest (iOS 14.0+) before backend issues secret
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200,
-              let json = try? JSONDecoder().decode([String: String].self, from: data),
-              let value = json["value"] else { throw SecretFetchError.serverError }
-        return value
-    }
-
-    enum SecretFetchError: Error { case serverError }
-}
-```
+See [Apple's server validation guidance](https://developer.apple.com/documentation/devicecheck/validating-apps-that-connect-to-your-server).
 
 ---
 
@@ -505,7 +545,7 @@ A secure logout must clear every credential artifact: access token, refresh toke
 
 ```swift
 // ✅ CORRECT — Complete credential clearing on logout
-// OWASP MASVS-STORAGE-1, MASVS-STORAGE-2 compliant | iOS 13.0+
+// Requires: iOS 15.0+ for URLSession async APIs
 actor SessionManager {
 
     private let keychain = KeychainManager(service: "com.myapp.auth",
@@ -521,17 +561,22 @@ actor SessionManager {
         // 2. Nuclear Keychain cleanup — ALL items for this service
         try? await keychain.deleteAll()
         // 3. Clear cookies for auth domain
-        HTTPCookieStorage.shared.cookies(for: URL(string: "https://auth.example.com")!)?
-            .forEach { HTTPCookieStorage.shared.deleteCookie($0) }
+        if let authURL = URL(string: "https://auth.example.com") {
+            HTTPCookieStorage.shared.cookies(for: authURL)?
+                .forEach { HTTPCookieStorage.shared.deleteCookie($0) }
+        }
         // 4. Clear URL cache
         URLCache.shared.removeAllCachedResponses()
     }
 
     private func revoke(token: String) async throws {
-        var req = URLRequest(url: URL(string: "https://auth.example.com/oauth/revoke")!)
+        guard let endpoint = URL(string: "https://auth.example.com/oauth/revoke") else {
+            throw URLError(.badURL)
+        }
+        var req = URLRequest(url: endpoint)
         req.httpMethod = "POST"
         req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        req.httpBody = "token=\(token)".data(using: .utf8)
+        req.httpBody = OAuthWire.formBody([("token", token)])
         _ = try await URLSession.shared.data(for: req)
     }
 }
@@ -711,7 +756,7 @@ The future trajectory — passkeys, non-copyable secret types, HTTPS callbacks �
 1. **Keychain-only storage** — all tokens, API keys, and credentials stored exclusively in the Keychain with `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`; never in `UserDefaults`, `Info.plist`, `.xcconfig`, or hardcoded in source
 2. **Actor-serialized access** — all Keychain operations routed through a Swift `actor` (or `@globalActor`) to prevent race conditions and `errSecDuplicateItem` errors from concurrent access
 3. **ASWebAuthenticationSession + PKCE** — OAuth2 flows use `ASWebAuthenticationSession` with `prefersEphemeralWebBrowserSession = true` and PKCE (RFC 7636); never `WKWebView` or `SFSafariViewController`
-4. **Atomic token refresh** — refresh token rotation handled atomically within the actor: encode new tokens before any mutation, delete old, store new; promise coalescing prevents duplicate refresh requests
+4. **Atomic token refresh** — refresh token rotation handled atomically within the actor: encode new tokens before updating the existing item; promise coalescing prevents duplicate refresh requests
 5. **Runtime secret fetching** — API keys fetched from an attested backend (App Attest / DeviceCheck, iOS 14.0+) and cached in Keychain with application-layer TTL; three-tier lookup: memory → Keychain → network
 6. **Comprehensive logout** — `deleteAll()` by `kSecAttrService` clears all credential items in one call; also revokes tokens server-side, clears cookies, and clears `URLCache`
 7. **No `kSecAttrSynchronizable` for app tokens** — iCloud Keychain sync is for website passwords, not application secrets; `ThisDeviceOnly` variants prevent backup exfiltration

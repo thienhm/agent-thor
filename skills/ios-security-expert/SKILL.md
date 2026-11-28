@@ -58,6 +58,7 @@ Determine the user's intent, then follow the matching branch. If ambiguous, ask.
 1. **Run the Top-Level Review Checklist** (below) against the code under review. Score each item ✅ / ❌ / ⚠️ N/A.
 2. **For each ❌ failure**, load the cited reference file and locate the specific anti-pattern or correct pattern.
 3. **Cross-check anti-patterns** — scan code against all 10 entries in `common-anti-patterns.md`. Pay special attention to: `UserDefaults` for secrets (#1), hardcoded keys (#2), `LAContext.evaluatePolicy()` as sole auth gate (#3), ignored `OSStatus` (#4).
+   Run the reference's metadata-only credential scanner for items #1, #2, and #8. Use source locations and redacted evidence for further inspection and reporting.
 4. **Check compliance** — if the project requires OWASP MASVS or enterprise audit readiness, map findings to `compliance-owasp-mapping.md` categories M1, M3, M9, M10.
 5. **Report format:** For each finding, state: what's wrong → which reference file covers it → the ✅ correct pattern → severity (CRITICAL / HIGH / MEDIUM).
 

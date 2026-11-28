@@ -12,6 +12,8 @@ scripts = Path(__file__).resolve().parents[1] / "skills/ios-simulator/scripts"
 sys.path.insert(0, str(scripts))
 
 import media
+import simctl_delete
+import simctl_erase
 from xcode.builder import BuildRunner
 
 
@@ -47,6 +49,22 @@ class SimulatorSafetyTests(unittest.TestCase):
             media.main()
         self.assertEqual(result.exception.code, 1)
         clear.assert_not_called()
+
+    def test_named_erase_and_delete_refuse_without_confirmation(self):
+        for action, module in (("erase", simctl_erase), ("delete", simctl_delete)):
+            with self.subTest(action=action):
+                error = io.StringIO()
+                with (
+                    patch.object(sys, "argv", [f"simctl_{action}.py", "--name", "Test Phone"]),
+                    patch.object(subprocess, "run") as run,
+                    contextlib.redirect_stderr(error),
+                    self.assertRaises(SystemExit) as exit_result,
+                ):
+                    module.main()
+                self.assertEqual(exit_result.exception.code, 1)
+                self.assertIn("Test Phone", error.getvalue())
+                self.assertIn(action, error.getvalue())
+                run.assert_not_called()
 
     def test_xcode_destination_preserves_an_unavailable_explicit_os(self):
         runner = BuildRunner(simulator="iPhone Test", os_version="26.5")

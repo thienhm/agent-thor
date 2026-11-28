@@ -21,10 +21,10 @@ python3 scripts/app_launcher.py --launch com.example.app
 python3 scripts/screen_mapper.py
 
 # 4. Tap button
-python3 scripts/navigator.py --find-text "Login" --tap
+python3 scripts/navigator.py --find-text "New Note" --tap
 
 # 5. Enter text
-python3 scripts/navigator.py --find-type TextField --enter-text "user@example.com"
+python3 scripts/navigator.py --find-type TextField --enter-text "Sample note"
 ```
 
 **Paths:** `scripts/` is relative to the directory containing this SKILL.md, not the user's project.
@@ -34,6 +34,8 @@ Examples use paths relative to the skill directory. Run them by absolute path fr
 All scripts support `--help` for detailed options; most support `--json` for machine-readable output.
 
 ## Navigation Strategy
+
+Use synthetic fixtures for automated sign-in. When an account needs real credentials, hand input over to the user. Pause agent input, screenshots, recordings, and accessibility capture until the user confirms entry is complete.
 
 **Always prefer the accessibility tree over screenshots for navigation.** The accessibility tree gives you element types, labels, frames, and tap targets — structured data that's cheaper and more reliable than image analysis.
 
@@ -326,6 +328,7 @@ Screenshots cost 1,600–6,300 tokens depending on size. The accessibility tree 
 30. **simctl_delete.py** - Permanently delete simulators
     - Delete by UDID or device name
     - Refuses without `--yes` (no prompt; the simulator and its data can't be recovered): ask the user first
+    - Before supplying `--yes`, state the delete operation and the resolved device name and UDID, or the exact scope of a requested batch. Wait for the user's confirmation of that target.
     - Batch delete operations
     - Smart deletion (--old N to keep N per device type)
     - Options: `--udid`, `--name`, `--yes`, `--all`, `--type`, `--old`, `--json`
@@ -334,7 +337,7 @@ Screenshots cost 1,600–6,300 tokens depending on size. The accessibility tree 
     - Preserve device UUID (faster than delete+create)
     - Erase all, by type, or booted simulators
     - Optional verification
-    - Refuses without `--yes` (apps, data and settings can't be recovered): ask the user first
+    - Refuses without `--yes` (apps, data and settings can't be recovered). Before supplying it, confirm the erase operation and the resolved device name and UDID, or the exact scope of a requested batch.
     - Options: `--udid`, `--name`, `--yes`, `--verify`, `--timeout`, `--all`, `--type`, `--booted`, `--json`
 
 ## Duo workflow

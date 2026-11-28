@@ -6,6 +6,16 @@
 
 ---
 
+## Credential scanner
+
+Resolve the installed skill directory and run its scanner with the project root.
+
+```sh
+python3 "$SKILL_DIR/scripts/scan_credentials.py" "$PROJECT_ROOT"
+```
+
+The scanner reports JSON records with relative path, line number, and rule name for possible hardcoded keys, secret-like UserDefaults usage, and credential-bearing logs. It skips symlinks and reports unreadable inputs as an incomplete scan with a nonzero exit status. Treat matches as review leads and report locations with secret values redacted. Use the same location-only output when extending the review to other languages, patterns, or tools.
+
 ## Why AI Generates Insecure iOS Code
 
 AI assistants optimize for functional correctness, not security — reproducing the most common patterns from training data, which are overwhelmingly insecure-by-default. Veracode's 2025 analysis: 45% of AI-generated code fails security tests. Cybernews: 815,000+ hardcoded secrets across 156,000 iOS apps (71% leaking ≥1 credential). Stanford: developers using AI write less secure code yet feel more confident.
@@ -71,10 +81,7 @@ func saveTokenToKeychain(_ token: Data, account: String) throws {
 
 **Detection heuristic:**
 
-```bash
-grep -rn "UserDefaults" --include="*.swift" | \
-  grep -iE "token|password|secret|credential|auth|session|api.?key|jwt|bearer"
-```
+Run the [metadata-only credential scanner](#credential-scanner) and review the corresponding rule.
 
 ---
 
@@ -139,11 +146,7 @@ Apple's DeviceCheck and App Attest frameworks provide server-side device verific
 
 **Detection heuristic:**
 
-```bash
-grep -rn 'let.*[Kk]ey.*=.*"[A-Za-z0-9_\-]\{20,\}"' --include="*.swift"
-grep -rn '"sk_live_\|"pk_live_\|"AIza[A-Za-z0-9]\|"AKIA[A-Z0-9]' \
-  --include="*.swift" --include="*.plist" --include="*.xcconfig"
-```
+Run the [metadata-only credential scanner](#credential-scanner) and review the corresponding rule.
 
 ---
 
@@ -222,13 +225,7 @@ The `.biometryCurrentSet` flag invalidates the item if biometrics change, preven
 
 **Detection heuristic:**
 
-```bash
-# evaluatePolicy without SecAccessControl → insecure
-grep -rn "evaluatePolicy" --include="*.swift" -l | \
-  xargs grep -L "SecAccessControlCreateWithFlags"
-# Verify secure pattern exists
-grep -rn "\.biometryCurrentSet\|\.biometryAny" --include="*.swift"
-```
+Check whether calls to LAContext.evaluatePolicy rely on Keychain access control. Record locations for uses without the expected policy and any biometric access-control flags that need review.
 
 ---
 
@@ -290,12 +287,7 @@ Critical detail: `SecItemUpdate` takes two dictionaries — search query (withou
 
 **Detection heuristic:**
 
-```bash
-grep -rn "SecItemAdd" --include="*.swift" -l | \
-  xargs grep -L "errSecDuplicateItem\|DuplicateItem\|-25299"
-grep -rn "SecItemAdd(" --include="*.swift" | \
-  grep -v "let\|var\|status\|=\|switch\|if\|guard"
-```
+Check each Keychain write for status handling, including duplicate-item recovery. Report the file and line of ignored or unhandled statuses.
 
 ---
 
@@ -342,13 +334,7 @@ WWDC 2014-711: "Always use the most restrictive option that makes sense for your
 
 **Detection heuristic:**
 
-```bash
-grep -rn "kSecAttrAccessibleAlways\b" --include="*.swift"
-grep -rn "SecItemAdd" --include="*.swift" -l | \
-  xargs grep -L "kSecAttrAccessible\|kSecAttrAccessControl"
-grep -rn "kSecAttrAccessibleWhenUnlocked\b" --include="*.swift" | \
-  grep -v "ThisDeviceOnly"
-```
+Check each Keychain insertion for its accessibility class and access-control flags. Record locations where the class is missing or weaker than the data requires.
 
 ---
 
@@ -399,12 +385,7 @@ WWDC 2019-709 introduced CryptoKit with the design philosophy: "easy to use, har
 
 **Detection heuristic:**
 
-```bash
-grep -rn "AES\.GCM\.Nonce(data:" --include="*.swift"
-grep -rn "let.*nonce.*=.*AES\.GCM\.Nonce" --include="*.swift"
-grep -rn "Data(repeating:.*count:\s*12)" --include="*.swift"
-grep -rn "\.seal(.*nonce:" --include="*.swift"
-```
+Check AES-GCM call sites for caller-supplied nonces. Record locations where a fixed value, deterministic data, or nonce reuse defeats uniqueness.
 
 ---
 
@@ -453,11 +434,7 @@ iOS 18 adds SHA-3 family (`SHA3_256`, `SHA3_384`, `SHA3_512`) in CryptoKit. WWDC
 
 **Detection heuristic:**
 
-```bash
-grep -rn "Insecure\.\(MD5\|SHA1\)" --include="*.swift"
-grep -rn "CC_MD5\|CC_SHA1\|CC_MD5_DIGEST_LENGTH\|CC_SHA1_DIGEST_LENGTH" \
-  --include="*.swift" --include="*.m"
-```
+Check for legacy MD5 and SHA-1 calls in Swift and Objective-C. Record the locations and distinguish compatibility checksums from security use.
 
 ---
 
@@ -505,14 +482,7 @@ print("Debug: \(sensitiveValue)")
 
 **Detection heuristic:**
 
-```bash
-grep -rn "print(.*\\\(" --include="*.swift" | \
-  grep -iE "password|token|secret|key|credential|ssn|credit"
-grep -rn "NSLog(.*%@" --include="*.swift" --include="*.m" | \
-  grep -iE "password|token|secret|key"
-grep -rn 'os_log.*%{public}' --include="*.swift" | \
-  grep -iE "password|token|secret|key"
-```
+Run the [metadata-only credential scanner](#credential-scanner) and review the corresponding rule.
 
 ---
 
@@ -568,12 +538,7 @@ Place this before initializing any SDKs (Firebase, analytics) that read from Key
 
 **Detection heuristic:**
 
-```bash
-grep -rn "SecItemAdd\|SecItemCopyMatching" --include="*.swift" -l | \
-  xargs grep -L "hasLaunchedBefore\|isFirstLaunch\|firstRun"
-grep -rn "SecItemDelete" --include="*.swift" -l | \
-  xargs grep "hasLaunchedBefore\|isFirstLaunch"
-```
+Find Keychain read, write, and delete call sites. Check whether first-launch and logout cleanup match the app's ownership of those items. Record locations where cleanup is missing or overbroad.
 
 ---
 
@@ -623,12 +588,7 @@ let encryptionKey = SymmetricKey(size: .bits256)
 
 **Detection heuristic:**
 
-```bash
-grep -rn "arc4random\|arc4random_uniform\|arc4random_buf" --include="*.swift" | \
-  grep -iE "token|nonce|salt|key|secret|session|iv"
-grep -rn "\bsrand\b\|\brand()\|\brandom()\|\bdrand48\b" --include="*.swift"
-grep -rn "GKARC4RandomSource\|GKMersenneTwisterRandomSource" --include="*.swift"
-```
+Inspect token and nonce generation for general-purpose random APIs or deterministic seeds. Report the affected call locations.
 
 ---
 
