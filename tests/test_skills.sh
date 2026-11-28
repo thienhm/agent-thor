@@ -4,6 +4,7 @@ set -u
 repo_root=$(cd "$(dirname "$0")/.." && pwd)
 fail=0
 expected_skills=(
+  figma-to-swiftui
   ios-accessibility-pro
   ios-api-design
   ios-app-store-changelog
@@ -31,11 +32,6 @@ done
 actual_count=$(find "$repo_root/skills" -mindepth 2 -maxdepth 2 -name SKILL.md | wc -l | tr -d '[:space:]')
 if [ "$actual_count" -ne "${#expected_skills[@]}" ]; then
   echo "Expected ${#expected_skills[@]} skill definitions, found $actual_count"
-  fail=1
-fi
-
-if [ -e "$repo_root/skills/figma-to-swiftui" ]; then
-  echo "Figma-to-SwiftUI must be installed separately"
   fail=1
 fi
 

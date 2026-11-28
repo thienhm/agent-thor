@@ -9,9 +9,10 @@ Coordinate relevant Apple-platform specialists for work spanning multiple domain
 
 ## The iOS Expert Taxonomy
 
-The `agent-thor` bundle contains 13 specialized domain experts, one cross-cutting mentor, and one orchestrator skill. When given a task, your first job is to identify which experts and cross-cutting guidance are needed.
+The `agent-thor` bundle contains 14 specialized domain experts, one cross-cutting mentor, and one orchestrator skill. When given a task, your first job is to identify which experts and cross-cutting guidance are needed.
 
 *   **UI/UX Layer:**
+    *   `figma-to-swiftui` - Implementing or updating SwiftUI from Figma designs, mapping tokens, and exporting assets.
     *   `swiftui-pro` - Proper SwiftUI state management, view structures, rendering efficiency.
     *   `writing-for-interfaces` - UI copy, localization strings, button text best practices.
     *   `ios-accessibility` - VoiceOver, Dynamic Type, Contrast, and Accessibility Traits.
@@ -37,6 +38,7 @@ The taxonomy uses the frontmatter names selected by `npx skills --skill` and exp
 
 | Published skill name | Source directory under `skills/` |
 |---|---|
+| `figma-to-swiftui` | `figma-to-swiftui` |
 | `ios-accessibility` | `ios-accessibility-pro` |
 | `swift-api-design-guidelines-skill` | `ios-api-design` |
 | `app-store-changelog` | `ios-app-store-changelog` |
