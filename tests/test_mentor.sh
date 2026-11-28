@@ -6,7 +6,7 @@ meta_skill="$repo_root/skills/using-agent-thor/SKILL.md"
 readme="$repo_root/README.md"
 fail=0
 
-if ! rg -Fq '14 specialized domain experts, one cross-cutting mentor, and one orchestrator skill' "$meta_skill"; then
+if ! rg -Fq '13 specialized domain experts, one cross-cutting mentor, and one orchestrator skill' "$meta_skill"; then
   echo "Meta-skill does not describe the complete Agent Thor composition"
   fail=1
 fi
