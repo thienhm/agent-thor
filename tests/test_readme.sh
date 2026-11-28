@@ -10,8 +10,8 @@ if [ ! -f "$readme" ]; then
   exit 1
 fi
 
-if ! rg -Fq 'Agent Thor is a collection of 15 skills' "$readme"; then
-  echo "README does not state the 15-skill inventory"
+if ! rg -Fq 'Agent Thor is a collection of 16 skills' "$readme"; then
+  echo "README does not state the 16-skill inventory"
   fail=1
 fi
 

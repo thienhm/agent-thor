@@ -1,6 +1,6 @@
 # Installing Agent Thor
 
-Agent Thor contains 15 independently installable skills. Use the skills CLI to choose skills and target agents, or copy the skill directories manually.
+Agent Thor contains 16 independently installable skills. Use the skills CLI to choose skills and target agents, or copy the skill directories manually.
 
 ## Prerequisites
 
@@ -69,7 +69,7 @@ npx skills list
 npx skills list -g
 ```
 
-Confirm that each selected skill includes its `SKILL.md` and supporting files. For a full installation, confirm all 15 skills listed below are present, including:
+Confirm that each selected skill includes its `SKILL.md` and supporting files. For a full installation, confirm that all 16 skills in [What Gets Installed](#what-gets-installed) are present, including:
 
 ```text
 using-agent-thor/SKILL.md
@@ -87,7 +87,7 @@ The meta-skill selects the relevant installed specialists. Invoke individual spe
 
 ## Updating
 
-Starting with v2.0.0, install [Figma-to-SwiftUI](https://github.com/daetojemax/figma-to-swiftui-skill) separately from its source repository. If you already installed it with Agent Thor, check your installed skills before migrating so you can choose which copy to keep.
+Agent Thor v2.1.0 bundles Figma-to-SwiftUI again. To install or switch to the bundled copy, run `npx skills add thienhm/agent-thor --skill figma-to-swiftui -a codex`. Use the same agent and installation scope as your existing copy.
 
 For CLI installations:
 
@@ -117,6 +117,7 @@ For manual copies, directory names match the source layout below. The CLI names 
 ```text
 your-agent-skills-directory/          # Full collection; partial installs contain only selected skills
 ├── using-agent-thor/                # General Agent Thor entry point
+├── figma-to-swiftui/
 ├── ios-swiftui-pro/
 ├── ios-architecture/
 ├── ios-security-expert/

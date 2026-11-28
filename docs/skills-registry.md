@@ -1,6 +1,6 @@
 # Agent Thor Skills Registry
 
-This registry tracks the source repositories for each of the 15 skills included in the Agent Thor framework. Use this to check for upstream updates or to contribute upstream.
+This registry tracks the source repositories for each of the 16 skills included in the Agent Thor framework. Use this to check for upstream updates or to contribute upstream.
 
 | Skill Name | Upstream Source Repository | Upstream Folder | Notes |
 |---|---|---|---|
@@ -18,4 +18,5 @@ This registry tracks the source repositories for each of the 15 skills included 
 | `ios-app-store-changelog` | `Dimillian/Skills` | `app-store-changelog/` | Monorepo |
 | `ios-performance-audit` | `Dimillian/Skills` | `swiftui-performance-audit/` | Monorepo |
 | `ios-simulator` | `conorluddy/ios-simulator-skill` | `ios-simulator-skill/skills/ios-simulator-skill/` | Includes python automation scripts |
+| `figma-to-swiftui` | [`daetojemax/figma-to-swiftui-skill`](https://github.com/daetojemax/figma-to-swiftui-skill) | `.` (flat repo) | Bundled at [`f3636af`](https://github.com/daetojemax/figma-to-swiftui-skill/commit/f3636af7770407e82ab5ec305367396c24e92563) |
 | `ios-writing-for-interfaces` | `andrewgleave/skills` | `writing-for-interfaces/` | Monorepo |

@@ -1,6 +1,6 @@
 # Updating Agent Thor Skills
 
-This guide covers the 13 Agent Thor skills maintained in separate upstream repositories.
+This guide covers the 14 Agent Thor skills maintained in separate upstream repositories.
 
 > Note: The `using-agent-thor` and `ios-senior-mentor` skills are first-party and maintained directly in this repository. Ensure you consult the [Skills Registry](skills-registry.md) for the exact upstream URLs.
 
