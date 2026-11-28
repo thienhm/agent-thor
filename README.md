@@ -2,6 +2,8 @@
 
 Agent Thor is a collection of 16 skills that gives AI coding agents focused guidance for iOS and Apple-platform development. It covers Figma-to-SwiftUI implementation, SwiftUI, architecture, data, security, concurrency, testing, performance, accessibility, and developer tooling.
 
+Agent Thor brings together open-source and publicly shared skills from the community. Its main role is to help your coding agent automatically choose the right specialist skills for each task.
+
 ## What It Does
 
 Use `using-agent-thor` for features and reviews that span multiple domains. Invoke an individual specialist directly for focused tasks such as release notes or a concurrency review. All 16 skills are independently selectable.
