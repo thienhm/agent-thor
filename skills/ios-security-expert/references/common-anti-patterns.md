@@ -89,7 +89,7 @@ Run the [metadata-only credential scanner](#credential-scanner) and review the c
 
 **Severity:** CRITICAL | **OWASP:** M1 (Improper Credential Usage) | **Fix effort:** High
 
-API keys compiled into Swift appear in the binary's `__TEXT.__cstring` segment — `strings MyApp.app/MyApp` extracts them instantly. Even `.xcconfig` or `Info.plist` values ship inside the IPA. Cybernews found 78,800 Google API keys across 156,000 iOS apps.
+// Embedded literals remain readable in the distributed binary.
 
 **❌ Insecure — AI-generated pattern:**
 

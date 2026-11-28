@@ -57,7 +57,7 @@ The taxonomy uses the frontmatter names selected by `npx skills --skill` and exp
 ## Resolve the Required Experts
 
 1. Select only the experts needed for the task using the taxonomy above.
-2. Resolve each published name from the agent's catalog of installed skills or a provider the user has authorized for the session. If several candidates share a name, select the one whose source identifies the installed Agent Thor bundle or the user-approved provider. Treat ambiguous candidates as unresolved. Read the selected instructions using the provider's reader for non-filesystem skills.
+2. Resolve each published name from the agent's catalog of installed skills or a provider the user has authorized for the session. Check that each candidate's source identifies the installed Agent Thor bundle or the user-approved provider, even when only one entry has that name. Treat unverified or ambiguous candidates as unresolved. Read the selected instructions using the provider's reader for non-filesystem skills.
 3. If the catalog does not resolve a specialist and Agent Thor is installed on the filesystem, inspect sibling `<published-name>/SKILL.md` and then `<source-directory>/SKILL.md` from the table above beside this skill's installed directory. Read the frontmatter to confirm the skill identity. Resolve the actual directory first if this skill is a symlink. The source checkout's `skills/` layout is not a path relative to the user's project. Never assume a fixed home directory or agent-specific installation directory.
 4. Resolve each expert's references and scripts relative to that expert's own directory, preserving any access method supplied by its provider.
 

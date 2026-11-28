@@ -36,10 +36,10 @@ CISA and the FBI classify hardcoded credentials as a formal "bad security practi
 ```swift
 // ❌ INCORRECT — Hardcoded API key discoverable via `strings` on the Mach-O binary
 struct APIConfig {
-    static let stripeSecretKey = "sk_live_51ABC123DEF456..."
+    static let stripeSecretKey = "<embedded Stripe secret>"
     static let firebaseAPIKey = "AIzaSyB1234567890abcdefg"
 }
-// Attacker runs: strings MyApp.app/MyApp | grep "sk_live"
+// The distributed binary contains the embedded value.
 ```
 
 **OWASP mapping:** Violates M1 (Improper Credential Usage), MASWE-0005, and CISA/FBI advisory item #8.
@@ -50,11 +50,11 @@ The `.xcconfig` pattern solves only the git-commit problem. When you reference `
 
 ```swift
 // ❌ INCORRECT — .xcconfig value compiled into Info.plist as plaintext
-// In Secrets.xcconfig:  MAPS_API_KEY = gm_pk_a1b2c3d4e5f6g7h8i9
+// In Secrets.xcconfig:  MAPS_API_KEY = <embedded maps key>
 // In Info.plist:         <key>MapsAPIKey</key><string>$(MAPS_API_KEY)</string>
 
 let apiKey = Bundle.main.infoDictionary?["MapsAPIKey"] as? String
-// Attacker: unzip App.ipa && plutil -p Payload/App.app/Info.plist | grep Maps
+// The distributed Info.plist contains the expanded value.
 ```
 
 ### Anti-Pattern 4 — Missing kSecAttrAccessible Specification
@@ -468,17 +468,16 @@ actor TokenRefreshCoordinator {
 
     /// Returns a valid access token, refreshing if necessary.
     func validAccessToken() async throws -> String {
-        guard let data = try? await keychain.load(account: "oauth_tokens"),
-              let tokens = try? JSONDecoder().decode(OAuthTokens.self, from: data) else {
-            throw TokenError.notAuthenticated
-        }
-        guard tokens.shouldRefresh else { return tokens.accessToken }
-
-        // Coalesce: reuse in-flight refresh if one exists
         if let existing = refreshTask { return try await existing.value.accessToken }
 
+        // Share the credential read and any refresh behind the same task.
         let task = Task<OAuthTokens, Error> {
             defer { refreshTask = nil }
+            guard let data = try? await keychain.load(account: "oauth_tokens"),
+                  let tokens = try? JSONDecoder().decode(OAuthTokens.self, from: data) else {
+                throw TokenError.notAuthenticated
+            }
+            guard tokens.shouldRefresh else { return tokens }
             return try await performRefresh(currentRefreshToken: tokens.refreshToken)
         }
         refreshTask = task
@@ -762,5 +761,5 @@ The future trajectory — passkeys, non-copyable secret types, HTTPS callbacks �
 7. **No `kSecAttrSynchronizable` for app tokens** — iCloud Keychain sync is for website passwords, not application secrets; `ThisDeviceOnly` variants prevent backup exfiltration
 8. **Device restore detection** — app detects missing `ThisDeviceOnly` credentials after device restore and gracefully routes to re-authentication
 9. **Versioned migration** — Keychain items versioned via `kSecAttrAccount` naming (e.g., `oauth_tokens_v2`) to support format changes and rollback during rotation
-10. **CI/CD secret scanning** — static analysis (truffleHog, gitleaks, `strings`) integrated into build pipeline to catch hardcoded secrets before deployment; fail the build on detection
+10. **CI/CD secret scanning** — run a secret scanner with redacted output before deployment and fail the build on detection
 11. **OWASP MASTG compliance** — patterns satisfy M1, M9, MASVS-STORAGE-1, MASVS-AUTH-1 controls; validate with MASTG-TEST-0298 through 0302 and dynamic analysis (Frida/Objection) confirming protection classes at runtime

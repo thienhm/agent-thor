@@ -35,7 +35,7 @@ All scripts support `--help` for detailed options; most support `--json` for mac
 
 ## Navigation Strategy
 
-Use synthetic fixtures for automated sign-in. When an account needs real credentials, hand input over to the user. Pause agent input, screenshots, recordings, and accessibility capture until the user confirms entry is complete.
+Use synthetic fixtures for automated sign-in. When an account needs real credentials, stop active recordings, app-log streams, and other captures before handing input over to the user. Resume simulator input and capture only after the user confirms entry is complete.
 
 **Always prefer the accessibility tree over screenshots for navigation.** The accessibility tree gives you element types, labels, frames, and tap targets — structured data that's cheaper and more reliable than image analysis.
 

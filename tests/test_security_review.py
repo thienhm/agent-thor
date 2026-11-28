@@ -1,4 +1,6 @@
 import json
+import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -6,7 +8,9 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-SCAN = ROOT / "skills/ios-security-expert/scripts/scan_credentials.py"
+SKILL = ROOT / "skills/ios-security-expert"
+SCAN = SKILL / "scripts/scan_credentials.py"
+REFERENCE = SKILL / "references/common-anti-patterns.md"
 
 
 class CredentialReviewTests(unittest.TestCase):
@@ -23,7 +27,12 @@ class CredentialReviewTests(unittest.TestCase):
             external = Path(outside) / "external.swift"
             external.write_text('let key = "' + fake + '"\n')
             (root / "external.swift").symlink_to(external)
-            result = subprocess.run([sys.executable, str(SCAN), project], capture_output=True, text=True)
+            command = re.search(r"`{3}sh\n(.*?)`{3}", REFERENCE.read_text(), re.S)
+            self.assertIsNotNone(command, "Expected the documented scanner invocation")
+            result = subprocess.run(
+                ["sh", "-c", command.group(1)], capture_output=True, text=True,
+                env={**os.environ, "SKILL_DIR": str(SKILL), "PROJECT_ROOT": project},
+            )
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(
                 [json.loads(line) for line in result.stdout.splitlines()],
