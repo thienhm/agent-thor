@@ -31,7 +31,7 @@ npx skills add thienhm/agent-thor --skill '*' -a claude-code -g
 
 Installation is project-level by default. Add `-g` for user-level availability across projects, `-y` to skip CLI confirmations, or `--copy` to use copies instead of symlinks. Quote `'*'` so the shell does not expand it.
 
-`using-agent-thor` coordinates separately installed specialists; the CLI does not automatically install those specialists when you select the orchestrator alone. Install the complete collection for general orchestration, or install only the specialists you need for focused work. If an expert is missing, the orchestrator reports it and provides a targeted install command.
+`using-agent-thor` coordinates separately installed specialists; the CLI does not automatically install those specialists when you select the orchestrator alone. Install the complete collection for general orchestration, or install only the specialists you need for focused work. If an expert is missing, the orchestrator reports its published name and links to this installation guide.
 
 See the [skills CLI reference](https://github.com/vercel-labs/skills/blob/main/docs/commands.md) for agent identifiers and options. The CLI manages skill directories; the optional `agents/agent-thor.md` definition is not installed by these commands.
 

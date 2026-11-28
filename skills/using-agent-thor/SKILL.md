@@ -57,17 +57,11 @@ The taxonomy uses the frontmatter names selected by `npx skills --skill` and exp
 ## Resolve the Required Experts
 
 1. Select only the experts needed for the task using the taxonomy above.
-2. Resolve each selected skill by name from the agent's available-skills catalog or skill discovery tool. Read its `SKILL.md` at the location supplied by that catalog. Use the provider's reader for non-filesystem skills.
-3. For a filesystem installation without a catalog entry, inspect sibling `<published-name>/SKILL.md` and then `<source-directory>/SKILL.md` from the table above beside this skill's installed directory. Read the frontmatter to confirm the skill identity. Resolve the actual directory first if this skill is a symlink. The source checkout's `skills/` layout is not a path relative to the user's project. Never assume a fixed home directory or agent-specific installation directory.
+2. Resolve each published name from the agent's catalog of installed skills or a provider the user has authorized for the session. If several candidates share a name, select the one whose source identifies the installed Agent Thor bundle or the user-approved provider. Treat ambiguous candidates as unresolved. Read the selected instructions using the provider's reader for non-filesystem skills.
+3. If the catalog does not resolve a specialist and Agent Thor is installed on the filesystem, inspect sibling `<published-name>/SKILL.md` and then `<source-directory>/SKILL.md` from the table above beside this skill's installed directory. Read the frontmatter to confirm the skill identity. Resolve the actual directory first if this skill is a symlink. The source checkout's `skills/` layout is not a path relative to the user's project. Never assume a fixed home directory or agent-specific installation directory.
 4. Resolve each expert's references and scripts relative to that expert's own directory, preserving any access method supplied by its provider.
 
-If a required expert cannot be found, report its name and offer a targeted installation command, for example:
-
-```bash
-npx skills add thienhm/agent-thor --skill swift-architecture-skill ios-accessibility
-```
-
-Use the actual missing names; add `-g` if the user wants a global installation or `-a <agent>` to target a particular agent. Selecting `using-agent-thor` alone does not install the specialists. Follow the session's existing authorization for installations; otherwise offer the command without running it. Continue independent work with available experts. If the missing guidance is needed to make a decision, ask whether to install it or proceed with the available guidance. State any resulting coverage gaps; never claim an absent expert was consulted.
+If a specialist is unresolved, report its published name and any coverage gap. Point the user to the [Agent Thor installation guide](https://github.com/thienhm/agent-thor/blob/main/INSTALL.md#recommended-npx-skills). Continue the parts of the task that the available guidance supports.
 
 ## Choose the Workflow
 
